@@ -702,6 +702,10 @@ const drawGraph = () => {
     else if (rowEl.dataset.kind === 'stash') stashEls.push(rowEl);
   });
   const parts = [];
+  // HEAD's lane follows the theme accent, and hollow nodes punch through to the
+  // pane color; set via style so the CSS variables resolve (and recolor live)
+  const paint = (color) => color === GRAPH_COLORS[0] ? 'var(--accent)' : color;
+  const HOLLOW = 'var(--bg-center)';
   layout.edges.forEach(({ from, to, lane, color }) => {
     const elC = els.get(from);
     const elP = els.get(to);
@@ -724,27 +728,27 @@ const drawGraph = () => {
       d += ` L ${xV} ${yP - seg * 2} C ${xV} ${yP - seg * 0.4}, ${xP} ${yP - seg * 1.6}, ${xP} ${yP}`;
     }
     const offDash = offHead.has(from) ? ' stroke-dasharray="3 4" opacity="0.8"' : '';
-    parts.push(`<path d="${d}" stroke="${recolor(color)}" stroke-width="2" fill="none"${offDash}/>`);
+    parts.push(`<path d="${d}" style="stroke:${paint(recolor(color))}" stroke-width="2" fill="none"${offDash}/>`);
   });
   const headEl = els.get(headHash);
   const headLaneX = headEl ? X(layout.laneOf.get(headHash)) : X(0);
   if (ghostEl) {
     const y = Y(ghostEl);
     if (headEl) {
-      parts.push(`<path d="M ${headLaneX} ${y + 8} L ${headLaneX} ${Y(headEl) - 8}" stroke="#45c7ae" stroke-width="2" fill="none" stroke-dasharray="3 4" opacity="0.75"/>`);
+      parts.push(`<path d="M ${headLaneX} ${y + 8} L ${headLaneX} ${Y(headEl) - 8}" style="stroke:var(--accent)" stroke-width="2" fill="none" stroke-dasharray="3 4" opacity="0.75"/>`);
     }
-    parts.push(`<circle cx="${headLaneX}" cy="${y}" r="5" fill="#171b28" stroke="#45c7ae" stroke-width="2" stroke-dasharray="2.5 2.5"/>`);
+    parts.push(`<circle cx="${headLaneX}" cy="${y}" r="5" style="fill:${HOLLOW};stroke:var(--accent)" stroke-width="2" stroke-dasharray="2.5 2.5"/>`);
   }
   stashEls.forEach((rowEl) => {
-    parts.push(`<circle cx="${headLaneX}" cy="${Y(rowEl)}" r="5" fill="#171b28" stroke="#e5b567" stroke-width="2" stroke-dasharray="2.5 2.5"/>`);
+    parts.push(`<circle cx="${headLaneX}" cy="${Y(rowEl)}" r="5" style="fill:${HOLLOW};stroke:var(--amber)" stroke-width="2" stroke-dasharray="2.5 2.5"/>`);
   });
   els.forEach((rowEl, hash) => {
     const x = X(layout.laneOf.get(hash));
     const y = Y(rowEl);
-    const color = recolor(layout.colorOf.get(hash));
+    const color = paint(recolor(layout.colorOf.get(hash)));
     const isHead = hash === headHash;
     const dash = offHead.has(hash) ? ' stroke-dasharray="2.5 2.5"' : '';
-    parts.push(`<circle cx="${x}" cy="${y}" r="5" fill="${isHead ? color : '#171b28'}" stroke="${color}" stroke-width="2"${dash}/>`);
+    parts.push(`<circle cx="${x}" cy="${y}" r="5" style="fill:${isHead ? color : HOLLOW};stroke:${color}" stroke-width="2"${dash}/>`);
   });
   svg.setAttribute('width', graphState.width);
   svg.setAttribute('height', Math.max(rowsWrap.offsetHeight, 1));
@@ -1562,6 +1566,91 @@ const wireDropdown = (buttonId, menuId, builder) => {
   });
 };
 
+// ---- themes: the stylesheet does the recoloring off <html data-theme>; this
+// only remembers the choice and adds the festive extras (lights, snow) ----
+
+const THEMES = [
+  { id: 'default', label: 'Default' },
+  { id: 'festive', label: 'Festive' }
+];
+let theme = 'default';
+try {
+  if (THEMES.some((t) => t.id === localStorage.getItem('aurora-theme'))) theme = localStorage.getItem('aurora-theme');
+}
+catch {}
+
+const buildFestiveLights = () => {
+  const host = document.getElementById('festive-lights');
+  if (host.childElementCount) return;
+  const wire = 'M0 1' + Array.from({ length: 20 }, (_, i) => i === 0 ? ' Q 25 7 50 1' : ` T ${(i + 1) * 50} 1`).join('');
+  host.innerHTML = `<svg viewBox="0 0 1000 8" preserveAspectRatio="none"><path d="${wire}" stroke="rgba(242,232,212,0.15)" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke"/></svg>`;
+  const bulbs = el('div', 'bulbs');
+  for (let i = 0; i < 40; i++) {
+    const bulb = el('span', 'bulb');
+    bulb.style.animationDelay = `${((i * 0.37) % 3).toFixed(2)}s`;
+    bulbs.append(bulb);
+  }
+  host.append(bulbs);
+};
+
+const buildSnowfall = () => {
+  const host = document.getElementById('snowfall');
+  if (host.childElementCount) return;
+  // seeded so the flakes land in the same pleasant spread every launch
+  let seed = 7;
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  for (let i = 0; i < 46; i++) {
+    const flake = el('span', 'flake');
+    const size = `${(1.6 + rnd() * 2.6).toFixed(1)}px`;
+    Object.assign(flake.style, {
+      width: size, height: size,
+      left: `${(rnd() * 100).toFixed(2)}%`,
+      animationDuration: `${(14 + rnd() * 14).toFixed(1)}s`,
+      animationDelay: `${(-rnd() * 28).toFixed(1)}s`,
+      opacity: (0.35 + rnd() * 0.5).toFixed(2)
+    });
+    host.append(flake);
+  }
+};
+
+const applyTheme = () => {
+  const festive = theme === 'festive';
+  document.documentElement.dataset.theme = theme;
+  if (festive) buildFestiveLights();
+  if (festive) buildSnowfall();
+  document.getElementById('festive-lights').hidden = !festive;
+  // empty the layer when off, so no hidden animations keep ticking
+  const snow = document.getElementById('snowfall');
+  snow.hidden = !festive;
+  if (snow.hidden) snow.replaceChildren();
+};
+
+const buildThemeMenu = (menu) => {
+  menu.replaceChildren(el('div', 'menu-label', 'THEME'));
+  const row = (label, selected, onPick) => {
+    const item = el('div', selected ? 'repo-row selected' : 'repo-row');
+    item.append(el('span', 'repo-row-name', label));
+    item.insertAdjacentHTML('beforeend', '<svg class="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
+    item.addEventListener('click', (event) => {
+      event.stopPropagation(); // keep the menu open to see the change land
+      onPick();
+      applyTheme();
+      buildThemeMenu(menu);
+    });
+    return item;
+  };
+  THEMES.forEach((t) => menu.append(row(t.label, theme === t.id, () => {
+    theme = t.id;
+    try { localStorage.setItem('aurora-theme', theme); }
+    catch {}
+  })));
+};
+
+const wireThemeMenu = () => {
+  wireDropdown('theme-btn', 'theme-menu', buildThemeMenu);
+  applyTheme();
+};
+
 const wireRepoMenu = () => wireDropdown('repo-btn', 'repo-menu', buildRepoMenu);
 const wireAccountsMenu = () => wireDropdown('accounts-btn', 'accounts-menu', buildAccountsMenu);
 
@@ -1717,6 +1806,7 @@ wireToolbar();
 wireViewToggle();
 wireRepoMenu();
 wireAccountsMenu();
+wireThemeMenu();
 wireErrorModal();
 wireToast();
 wireSplitter();
